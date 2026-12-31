@@ -1,6 +1,6 @@
 [**English**](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
 
-# WTFU <img src="assets/wtfu.png" width="96" align="middle" alt="">
+# Wake the Fuck Up <img src="assets/wtfu.png" width="96" align="middle" alt="">
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=flat-square)](LICENSE)
 [![Rust: 1.89+](https://img.shields.io/badge/Rust-1.89%2B-285e84?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
