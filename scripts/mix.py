@@ -13,10 +13,15 @@ TAU = 2 * pi
 rng = Random(107)
 track = [0.] * (RATE * 36)
 
-def add(start, samples):
+layers = {name: [0.] * (45 * RATE) for name in ("voice", "bell", "bark", "buzz")}
+offset_samples = 0
+
+def add(start, samples, layer):
     pos = round(start * RATE)
     for i, sample in enumerate(samples):
-        track[(pos+i) % len(track)] += sample
+        idx = (pos+i) % len(track)
+        track[idx] += sample
+        layers[layer][offset_samples + idx] += sample
 
 def speak(voice, text):
     wav = subprocess.check_output(["espeak-ng", "--stdout", "-v", voice,
@@ -51,12 +56,12 @@ for n, (voice, words) in enumerate([
     ("en+f2","Feet on the floor!"), ("ru+f3","Вставай!"), ("cmn+m2","快起来！")
 ]):
     t = n*3
-    add(t+.14, speak(voice, words))
-    add(t, sound("bell", rng.randint(820,1200)))
+    add(t+.14, speak(voice, words), "voice")
+    add(t, sound("bell", rng.randint(820,1200)), "bell")
     for offset in (.92,1.26) if n%2 else (1.14,):
-        add(t+offset, sound("bark", rng.randint(105,185)))
+        add(t+offset, sound("bark", rng.randint(105,185)), "bark")
     for i in range(2+n%3):
-        add(t+1.85+i*.26, sound("buzz", rng.randint(495,830)))
+        add(t+1.85+i*.26, sound("buzz", rng.randint(495,830)), "buzz")
 
 def save(name, samples):
     data = array("h", (round(28200*tanh(x)) for x in samples))
@@ -64,11 +69,17 @@ def save(name, samples):
         data.byteswap()
     (Path(__file__).resolve().parents[1]/"assets"/name).write_bytes(data.tobytes())
 
-save("alarm.pcm", track)
+if "--stems-only" not in sys.argv:
+    save("alarm.pcm", track)
+offset_samples = RATE * 36
 track = [0.] * (RATE * 9)
 for i,(voice,words) in enumerate([("en-us+f3","It's ten A M!"),
                                   ("cmn+m2","上午十点了！"),("ru+m3","Десять утра!")]):
-    add(3*i+.1, speak(voice,words))
-    add(3*i+1.7,sound("bell",960))
-    add(3*i+2,sound("bark",165))
-save("ten.pcm",track)
+    add(3*i+.1, speak(voice,words), "voice")
+    add(3*i+1.7,sound("bell",960), "bell")
+    add(3*i+2,sound("bark",165), "bark")
+if "--stems-only" not in sys.argv:
+    save("ten.pcm",track)
+
+for name, layer in layers.items():
+    save(name + ".pcm", layer)

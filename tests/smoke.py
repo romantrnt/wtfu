@@ -12,6 +12,8 @@ import tempfile
 import termios
 import time
 import uuid
+import wave
+import struct
 
 binary = str(Path(sys.argv[1]).resolve())
 tmp = tempfile.TemporaryDirectory()
@@ -62,6 +64,20 @@ assert cli("status").strip() == "idle"
 cli("--headless", "25:00", ok=False)
 future = (dt.datetime.now(dt.UTC)+dt.timedelta(hours=3)).strftime("%H:%M")
 cli("--headless", *([future]*21), ok=False)
+tone = root / "tone.wav"
+with wave.open(str(tone), "wb") as wav:
+    wav.setparams((1, 2, 22050, 0, "NONE", ""))
+    wav.writeframes(struct.pack("<hh", 1000, -1000) * 11025)
+link = root / "linked.wav"
+link.symlink_to(tone)
+fifo = root / "fifo"
+os.mkfifo(fifo)
+for bad in (root, config, link, fifo, root / "absent"):
+    cli("--mix", str(bad), "--headless", future, ok=False)
+for seconds in ("0", "601"):
+    cli("--duration", seconds, "--headless", future, ok=False)
+cli("--mix", str(tone), "--mix", str(tone), "--mix", str(tone), future,
+    "--headless", ok=False)
 p = start("--headless", "--agent", *([future]*20))
 until(lambda: state.exists() and len(json.loads(state.read_text())) == 20)
 assert cli("status").count("armed") == 20
@@ -79,14 +95,37 @@ assert p.wait(timeout=3) == 0
 
 master, slave = pty.openpty()
 termios.tcsetwinsize(slave, (24, 80))
-p = sp.Popen([binary], stdin=slave, stdout=slave, env=env)
+p = sp.Popen([binary, "--mix", str(tone), "--duration", "45"],
+             stdin=slave, stdout=slave, env=env)
+atexit.register(lambda child=p: child.terminate() if child.poll() is None else None)
 assert select.select([master], [], [], 3)[0]
 time.sleep(.12)
 os.read(master, 8192)
 digits = future.replace(":", "").encode()
-os.write(master, digits + b"+" + digits + b"a\r")
+def send(keys):
+    os.write(master, keys)
+    time.sleep(.09)
+    output = b""
+    while select.select([master], [], [], .02)[0]:
+        output += os.read(master, 65536)
+    return output
+
+
+assert b"BG pulse off" in send(digits)
+assert b"BG pulse on" in send(b"p")
+assert b"Voice bank" in send(b"m")
+assert b"0%" in send(b"0")
+send(b"\r+")
+send(digits + b"pm")
+send(b"0\t\x1b[D")
+send(b"\r")
+os.write(master, b"a\r")
 until(lambda: len(json.loads(state.read_text())) == 2)
 assert "█".encode() in os.read(master, 16384)
+first, second = [a["mix"] for a in json.loads(state.read_text())]
+assert first["pulse"] and not second["pulse"]
+assert first["gain"][0] == 0 and second["gain"][:2] == [100, 95]
+assert first["files"] == [str(tone)] and first["seconds"] == 45
 termios.tcsetwinsize(slave, (6, 25))
 time.sleep(.5)
 os.write(master, b"\t\r")
@@ -101,8 +140,13 @@ def alarm(seconds, agent):
     return dict(due=(now+dt.timedelta(seconds=seconds)).isoformat(),
                 agent=agent, ten=False, id=str(uuid.uuid4()))
 
-state.write_text(json.dumps([alarm(-601, True), alarm(-1, True),
-                             alarm(-1, True), alarm(-1, False), alarm(600, True)]))
+expired = dict(alarm(-46, True), mix=first)
+playing = dict(alarm(-1, True), mix=second)
+old = dict(alarm(-601, True), mix=first)
+state.write_text(json.dumps([old, expired, playing,
+                             dict(alarm(-1, True), mix=first),
+                             dict(alarm(-1, False), mix=second),
+                             dict(alarm(600, True), mix=first)]))
 p = start("--headless", "resume")
 until(lambda: cli("status").count("ringing") == 3)
 time.sleep(.25)
@@ -113,5 +157,14 @@ assert cli("status").count("armed") == 1
 cli("stop")
 assert p.wait(timeout=3) == 0
 assert cli("status").strip() == "idle"
-print("PASS: setup, resize, 20 timers, recovery, overlap, expiry, MCP and stop")
+# Legacy state has no mix. A missing custom file must not prevent recovery.
+for saved in [alarm(600, False), dict(alarm(600, False), mix=first)]:
+    state.write_text(json.dumps([saved]))
+    if "mix" in saved:
+        tone.rename(root / "moved.wav")
+    p = start("--headless", "resume")
+    until(lambda: "armed" in cli("status"))
+    cli("stop")
+    assert p.wait(timeout=3) == 0
+print("PASS: mixer, files, duration, pulse, legacy state,  setup, resize, 20 timers, recovery, overlap, expiry, MCP and stop")
 

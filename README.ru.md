@@ -4,8 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=flat-square)](LICENSE)
 [![Rust: 1.89+](https://img.shields.io/badge/Rust-1.89%2B-285e84?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
-[![Release: v0.1.0](https://img.shields.io/badge/Release-v0.1.0-18785A?style=flat-square&logo=github&logoColor=white)](https://github.com/romantrnt/wtfu/releases/tag/v0.1.0)
-[![Linux: x86_64](https://img.shields.io/badge/Linux-x86__64-584096?style=flat-square&logo=linux&logoColor=white)](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/wtfu-0.1.0-linux-x86_64.tar.gz)
+[![Release: v0.1.1](https://img.shields.io/badge/Release-v0.1.1-18785A?style=flat-square&logo=github&logoColor=white)](https://github.com/romantrnt/wtfu/releases/tag/v0.1.1)
+[![Linux: x86_64](https://img.shields.io/badge/Linux-x86__64-584096?style=flat-square&logo=linux&logoColor=white)](https://github.com/romantrnt/wtfu/releases/download/v0.1.1/wtfu-0.1.1-linux-x86_64.tar.gz)
 [![CI](https://github.com/romantrnt/wtfu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/romantrnt/wtfu/actions/workflows/ci.yml)
 
 **Wake The Fuck Up** — автономный будильник для терминала Linux. В одном окне помещается до 20 будильников. У каждого свой отсчёт в часах и минутах.
@@ -28,12 +28,12 @@
 
 ## Сначала без звука
 
-Скачайте [wtfu-0.1.0-linux-x86_64.tar.gz](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/wtfu-0.1.0-linux-x86_64.tar.gz) и [SHA256SUMS](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/SHA256SUMS) в одну папку. Для запуска нужны Linux x86_64, glibc и libasound. Голоса и эффекты уже внутри.
+Скачайте [wtfu-0.1.1-linux-x86_64.tar.gz](https://github.com/romantrnt/wtfu/releases/download/v0.1.1/wtfu-0.1.1-linux-x86_64.tar.gz) и [SHA256SUMS](https://github.com/romantrnt/wtfu/releases/download/v0.1.1/SHA256SUMS) в одну папку. Для запуска нужны Linux x86_64, glibc и libasound. Голоса и эффекты уже внутри.
 
 ```sh
 sha256sum -c SHA256SUMS
-tar xzf wtfu-0.1.0-linux-x86_64.tar.gz
-cd wtfu-0.1.0-linux-x86_64
+tar xzf wtfu-0.1.1-linux-x86_64.tar.gz
+cd wtfu-0.1.1-linux-x86_64
 ./wtfu demo grid
 ./wtfu
 ```
@@ -60,9 +60,26 @@ wtfu 07:00 07:30 08:15 09:00
 
 В ноль цифры пульсируют над датой и временем. Звон, синтетический лай и зуммер накладываются на голоса на русском, английском и китайском. В 10 утра сначала прозвучит время на всех трёх языках. Одновременные звонки делят один аудиопоток. Системная громкость и режим без звука не меняются.
 
+## Микшер для каждого будильника
+
+```sh
+wtfu --mix chime.mp3 --mix voice.wav
+wtfu 07:30 --mix chime.mp3 --duration 90
+wtfu demo --pulse
+```
+
+В настройке нажмите **m**. Стрелками **↑/↓** выберите строку, **←/→** измените значение, **0** выключает и включает слой. **Enter** сохраняет изменения, **Esc** отменяет. Нажмите **+**, чтобы добавить время с его настройками, затем измените микс для следующего. Только **t** включает трёхсекундную пробу со звуком. Сначала убавьте громкость.
+
+- Отдельно регулируются голоса, колокол, лай, зуммер, две дополнительные дорожки и общая громкость. Для одновременных звонков действует общий ограничитель пиков.
+- Выберите язык и мужские или женские голоса. Реплики идут по порядку или перемешиваются при запуске звонка. При выключенном наложении слои сменяют друг друга каждые три секунды.
+- Звонок по умолчанию длится до 600 секунд. В микшере или через `--duration` можно выбрать от 15 до 600 секунд.
+- Подойдут обычные файлы MP3 и PCM WAV без символьных ссылок. Моно или стерео, 8–192 кГц, от 0,1 до 120 секунд, до 16 МиБ на файл. Две дорожки общие для набора, уровни у каждого будильника свои. Программа сохраняет локально только пути и настройки. Если при восстановлении файла нет, сработает встроенный звук.
+
+**p** включает и выключает пульсацию фона в настройке. По умолчанию она выключена. При `--pulse` во время звонка фон плавно переходит от чёрного к белому и обратно за шесть секунд. `--reduce-motion` или `REDUCE_MOTION=1` отключает и пульсацию, и движение цифр. Команда `wtfu demo --pulse` работает без звука.
+
 ## Если компьютер уснул
 
-Оставьте программу запущенной и отключите сон компьютера. WTFU сам его не разбудит. Если звонок назначен на 07:00, а компьютер проснулся в 07:07, останется три минуты. В 07:10 звонок завершится.
+Оставьте программу запущенной и отключите сон компьютера. WTFU сам его не разбудит. При стандартной длительности, если звонок назначен на 07:00, а компьютер проснулся в 07:07, останется три минуты. В 07:10 звонок завершится.
 
 - Будильник одноразовый. При запуске программа выбирает ближайшее наступление местного времени и фиксирует его в UTC. При переводе часов назад выбирается ближайший будущий вариант, несуществующее время вызывает ошибку.
 - `wtfu 07:00 --headless` работает без интерфейса на переднем плане. Закрытие терминала может прервать процесс.
@@ -90,6 +107,6 @@ cd wtfu
 cargo install --locked --path .
 ```
 
-[Ярлык и тесты](README.md#desktop-launcher) · [Генератор звука на Python и eSpeak NG](scripts/mix.py) · [MIT](LICENSE)
+[Ярлык и тесты](README.md#desktop-launcher) · [Генератор звука на Python и eSpeak NG](docs/AUDIO.md) · [MIT](LICENSE)
 
 Цифры и сетка адаптированы из [peaclock](https://github.com/octobanana/peaclock) Бретта Робинсона ([MIT](docs/peaclock-LICENSE)). [Логотип](assets/wtfu.png) распространяется отдельно от лицензии на код.

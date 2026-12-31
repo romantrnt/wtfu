@@ -15,13 +15,16 @@ pub struct Alarm {
     pub ten: bool,
     pub agent: bool,
     pub id: String,
+    #[serde(default)]
+    pub mix: crate::audio::Mix,
 }
 impl Alarm {
-    pub fn new(due: DateTime<Utc>, ten: bool, agent: bool) -> Self {
+    pub fn new(due: DateTime<Utc>, ten: bool, agent: bool, mix: crate::audio::Mix) -> Self {
         Self {
             due,
             ten,
             agent,
+            mix,
             id: Uuid::new_v4().to_string(),
         }
     }
@@ -75,6 +78,11 @@ impl Store {
         ensure!(alarms.len() <= 20, "too many alarms");
         for a in &alarms {
             Uuid::parse_str(&a.id)?;
+            a.mix.validate()?;
+            ensure!(
+                a.mix.files == alarms[0].mix.files,
+                "inconsistent track list"
+            );
             ensure!(
                 a.due.signed_duration_since(Utc::now()) < chrono::TimeDelta::hours(999),
                 "invalid alarm deadline"
@@ -114,7 +122,8 @@ impl Store {
                 continue;
             }
             let left = (a.due - Utc::now()).num_milliseconds();
-            let ringing = running && (-599999..=0).contains(&left);
+            let limit = i64::from(a.mix.seconds) * 1000;
+            let ringing = running && left <= 0 && left > -limit;
             if agent && (!a.agent || !ringing || self.stopped(a)) {
                 continue;
             }
@@ -129,7 +138,7 @@ impl Store {
             } else {
                 let phase = if self.stopped(a) {
                     "stopping"
-                } else if left <= -600000 {
+                } else if left <= -limit {
                     "expired"
                 } else if !running {
                     "interrupted (wtfu resume)"

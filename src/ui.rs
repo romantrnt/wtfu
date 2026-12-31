@@ -78,14 +78,177 @@ pub fn key(wait: Duration) -> Result<Option<event::KeyCode>> {
     }
     Ok(None)
 }
-pub fn setup(mut agent: bool) -> Result<Option<(Vec<String>, bool)>> {
+use crate::audio::{self, Mix, Tracks};
+use std::time::Instant;
+
+fn mixer(settings: &mut Mix, tracks: &Tracks, ten: bool) -> Result<()> {
+    let mut m = settings.clone();
+    let mut row = 0usize;
+    let mut message = String::new();
+    let mut preview = None;
+    loop {
+        let mut out = stdout();
+        let (w, h) = size()?;
+        let x = w.saturating_sub(36) / 2;
+        let y = h.saturating_sub(17) / 2;
+        queue!(
+            out,
+            Clear(ClearType::All),
+            MoveTo(x, y),
+            Print("MIX   /   arrows edit   0 mute")
+        )?;
+        let start = (row + 1)
+            .saturating_sub(h.saturating_sub(5) as usize)
+            .min(row);
+        for (i, name) in [
+            "Voice",
+            "Bell",
+            "Bark",
+            "Buzzer",
+            "Track 1",
+            "Track 2",
+            "Master",
+            "Language",
+            "Voice bank",
+            "Order",
+            "Overlap",
+            "Ring for",
+        ]
+        .iter()
+        .enumerate()
+        .skip(start)
+        {
+            let text = match i {
+                4 | 5 if i >= 4 + m.files.len() => "--mix FILE".to_string(),
+                0..=6 => format!("{}%", m.gain[i]),
+                7 => ["All", "English", "Mandarin", "Russian"][m.language as usize].into(),
+                8 => ["All", "Male", "Female"][m.bank as usize].into(),
+                9 => if m.shuffle { "Shuffle" } else { "Loop" }.into(),
+                10 => if m.overlap { "On" } else { "Off" }.into(),
+                _ => format!("{} s", m.seconds),
+            };
+            let line = y + 2 + (i - start) as u16;
+            if line >= h.saturating_sub(3) {
+                break;
+            }
+            queue!(
+                out,
+                MoveTo(x, line),
+                Print(format!(
+                    "{} {name:<14} {text}",
+                    if row == i { ">" } else { " " }
+                ))
+            )?;
+        }
+        let bottom = (y + 15).min(h.saturating_sub(2));
+        queue!(
+            out,
+            MoveTo(x, bottom),
+            Print("Enter save  Esc back  T test 3s"),
+            MoveTo(x, bottom + 1),
+            Print(&message)
+        )?;
+        out.flush()?;
+        let wait = if preview.is_some() {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_secs(20)
+        };
+        let k = key(wait)?;
+        if preview
+            .as_ref()
+            .is_some_and(|(t, _): &(Instant, _)| t.elapsed() >= Duration::from_secs(3))
+            || k.is_some()
+        {
+            preview = None;
+            message.clear();
+        }
+        match k {
+            Some(Esc | Char('q')) => return Ok(()),
+            Some(Up) => row = (row + 11) % 12,
+            Some(Down | Tab) => row = (row + 1) % 12,
+            Some(Enter | Char('t')) => {
+                if m.validate().is_err() {
+                    message = "Enable a layer and master".into();
+                    continue;
+                }
+                if k == Some(Enter) {
+                    *settings = m;
+                    return Ok(());
+                }
+                match audio::start(std::iter::once((&m, ten)), tracks) {
+                    Ok(p) => {
+                        preview = Some((Instant::now(), p));
+                        message = "Playing   any key stops".into()
+                    }
+                    Err(_) => message = "No audio output".into(),
+                }
+            }
+            Some(Char('0')) if row < 6 => m.gain[row] = if m.gain[row] > 0 { 0 } else { 100 },
+            Some(Left | Right) => {
+                let d = if k == Some(Right) { 1i16 } else { -1 };
+                match row {
+                    0..=6 => m.gain[row] = (i16::from(m.gain[row]) + 5 * d).clamp(0, 100) as u8,
+                    7 => m.language = (i16::from(m.language) + d).rem_euclid(4) as u8,
+                    8 => m.bank = (i16::from(m.bank) + d).rem_euclid(3) as u8,
+                    9 => m.shuffle = !m.shuffle,
+                    10 => m.overlap = !m.overlap,
+                    _ => m.seconds = (m.seconds as i16 + d * 15).clamp(15, 600) as u16,
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Motion {
+    pub reduced: bool,
+    since: Option<Instant>,
+}
+impl Motion {
+    pub fn update(&mut self, enabled: bool) {
+        if enabled && !self.reduced {
+            self.since.get_or_insert_with(Instant::now);
+        } else {
+            self.since = None;
+        }
+    }
+    fn level(&self) -> u8 {
+        self.since.map_or(0, |t| fade(t.elapsed().as_secs_f32()))
+    }
+}
+fn fade(seconds: f32) -> u8 {
+    (127.5 * (1. - (seconds * std::f32::consts::TAU / 6.).cos())).round() as u8
+}
+#[test]
+fn slow_fade() {
+    assert_eq!([fade(0.), fade(3.), fade(6.)], [0, 255, 0]);
+    for i in 0..60 {
+        assert!(fade(i as f32 / 10.).abs_diff(fade((i + 1) as f32 / 10.)) <= 14);
+    }
+    let mut m = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    m.update(true);
+    assert!(m.since.is_none());
+}
+
+pub type Batch = Vec<(String, Mix)>;
+pub fn setup(
+    mut agent: bool,
+    mut mix: Mix,
+    tracks: &Tracks,
+    reduced: bool,
+) -> Result<Option<(Batch, bool)>> {
     let mut t = [1u8, 0, 0, 0];
     let mut i = 0;
-    let mut times: Vec<String> = vec![];
+    let mut times: Batch = vec![];
     loop {
         let (w, h) = size()?;
         let x = w.saturating_sub(32) / 2;
-        let y = h.saturating_sub(7) / 2;
+        let y = h.saturating_sub(9) / 2;
         let mut out = stdout();
         let value = format!("{}{}:{}{}", t[0], t[1], t[2], t[3]);
         queue!(
@@ -111,6 +274,17 @@ pub fn setup(mut agent: bool) -> Result<Option<(Vec<String>, bool)>> {
             } else {
                 "    [a] agent off"
             }),
+            MoveTo(x, y + 1),
+            Print(format!(
+                "[m] mix   [p] BG pulse {}",
+                if reduced {
+                    "locked"
+                } else if mix.pulse {
+                    "on"
+                } else {
+                    "off"
+                }
+            )),
             MoveTo(x, y + 4),
             Print("Enter arm   + add   Esc quit"),
             MoveTo(x, y + 5),
@@ -124,24 +298,36 @@ pub fn setup(mut agent: bool) -> Result<Option<(Vec<String>, bool)>> {
         )?;
         if h >= 16 && w >= 32 && !times.is_empty() {
             for (r, chunk) in times.chunks(5).enumerate() {
-                queue!(out, MoveTo(x, y + 7 + r as u16), Print(chunk.join(" ")))?;
+                queue!(
+                    out,
+                    MoveTo(x, y + 7 + r as u16),
+                    Print(
+                        chunk
+                            .iter()
+                            .map(|(t, _)| t.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    )
+                )?;
             }
         }
         out.flush()?;
         match key(Duration::from_secs(30))? {
             Some(Esc | Char('q')) => return Ok(None),
             Some(Enter) => {
-                times.push(value);
+                times.push((value, mix.clone()));
                 return Ok(Some((times, agent)));
             }
             Some(Char('+')) if times.len() < 19 => {
-                times.push(value);
+                times.push((value, mix.clone()));
                 i = 0;
             }
             Some(Delete) => {
                 times.pop();
             }
             Some(Char('a')) => agent = !agent,
+            Some(Char('p')) if !reduced => mix.pulse = !mix.pulse,
+            Some(Char('m')) => mixer(&mut mix, tracks, value == "10:00")?,
             Some(Left | Backspace) => i = (i + 3) % 4,
             Some(Right) => i = (i + 1) % 4,
             Some(c) => {
@@ -185,27 +371,41 @@ pub fn draw(
     (width, height): (u16, u16),
     phase: f32,
     focus: Option<usize>,
+    motion: &Motion,
 ) -> Result<()> {
     let mono = std::env::var_os("NO_COLOR").is_some_and(|s| !s.is_empty());
+    let shade = if mono { 0 } else { motion.level() };
+    let rgb = matches!(
+        std::env::var("COLORTERM").as_deref(),
+        Ok("truecolor" | "24bit")
+    );
+    let background = match shade {
+        0 => Color::Black,
+        255 => Color::White,
+        v if rgb => Color::Rgb { r: v, g: v, b: v },
+        v => Color::AnsiValue(232 + (u16::from(v) * 23 / 255) as u8),
+    };
+    let foreground = if shade > 122 {
+        Color::Black
+    } else {
+        Color::White
+    };
     let mut out = Vec::new();
     queue!(out, crossterm::terminal::BeginSynchronizedUpdate)?;
-    queue!(out, Bg(Color::Black), Clear(ClearType::All))?;
+    queue!(out, Bg(background), Clear(ClearType::All))?;
     let (cols, w, h) = layout(width, height, minutes.len() as u16);
     let date = chrono::Local::now();
     for (i, &m) in minutes.iter().enumerate() {
         let x = i as u16 % cols * w;
         let y = i as u16 / cols * h;
         let ring = m == 0;
-        let level = if ring {
+        let level = if ring && !motion.reduced {
             (217. + 36. * phase.cos()) as u8
         } else {
             246
         };
         let ink = if m <= 60 {
-            if !matches!(
-                std::env::var("COLORTERM").as_deref(),
-                Ok("truecolor" | "24bit")
-            ) {
+            if !rgb {
                 Color::AnsiValue(if level < 200 { 160 } else { 196 })
             } else {
                 Color::Rgb {
@@ -215,7 +415,7 @@ pub fn draw(
                 }
             }
         } else {
-            Color::White
+            foreground
         };
         let footer = ring && h >= 3 && w >= 8;
         let area = h - if footer {
@@ -227,7 +427,7 @@ pub fn draw(
         let unit = ((w.saturating_sub(gap) as f32 / 34.).min(area.saturating_sub(gap) as f32 / 5.))
             .floor()
             .min(128.);
-        let zoom = if ring && unit >= 2. {
+        let zoom = if ring && !motion.reduced && unit >= 2. {
             0.91 + 0.058 * phase.cos() + 0.032 * (2. * phase).cos()
         } else {
             1.
@@ -270,7 +470,7 @@ pub fn draw(
                 }
             }
         }
-        queue!(out, Bg(Color::Black), Fg(Color::White))?;
+        queue!(out, Bg(background), Fg(foreground))?;
         if footer {
             let label = date
                 .format(if w >= 20 { "%a %b %d  %T" } else { "%T" })
