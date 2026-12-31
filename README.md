@@ -1,67 +1,88 @@
 [**English**](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
 
-<img src="assets/wtfu.png" width="246" align="right" alt="WTFU 07:00">
+# WTFU <img src="assets/wtfu.png" width="96" align="middle" alt="">
 
-# WTFU — Wake The Fuck Up
+[![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=flat-square)](LICENSE)
+[![Rust: 1.89+](https://img.shields.io/badge/Rust-1.89%2B-285e84?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
+[![Release: v0.1.0](https://img.shields.io/badge/Release-v0.1.0-18785A?style=flat-square&logo=github&logoColor=white)](https://github.com/romantrnt/wtfu/releases/tag/v0.1.0)
+[![Linux: x86_64](https://img.shields.io/badge/Linux-x86__64-584096?style=flat-square&logo=linux&logoColor=white)](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/wtfu-0.1.0-linux-x86_64.tar.gz)
+[![CI](https://github.com/romantrnt/wtfu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/romantrnt/wtfu/actions/workflows/ci.yml)
 
-[Linux x86_64](https://github.com/romantrnt/wtfu/releases/latest) · [CI](https://github.com/romantrnt/wtfu/actions/workflows/ci.yml) · [MIT](LICENSE)
+**Wake The Fuck Up** is an offline alarm clock for the Linux terminal. Set up to 20 alarms in one window. Each tile shows the hours and minutes left until its own deadline.
 
-A terminal alarm for Linux. Four digits until the deadline. Three languages and a barking dog when you miss it.
+<a id="tui"></a>
 
-<br clear="right">
+## Four alarms, one window
 
-![Last hour in the terminal](docs/hour.png)
+![Four countdowns, one in its last hour](docs/grid.png)
 
-**One hour left.** The digits turn red at `01:00`. At zero they pulse over the local date and time. Bells, synthetic barks and a buzzing siren cut across English, Mandarin and Russian voices. Only a 10 AM alarm gets the ten o’clock lines.
+The first alarm has an hour left. At **01:00** its digits turn red. Resize the terminal and the grid rearranges itself. Small tiles fall back to plain text.
 
-## Run it
+<a id="try-it"></a>
 
-[Download the Linux x86_64 release](https://github.com/romantrnt/wtfu/releases/latest). Extract the archive and run `./wtfu demo`. The binary needs glibc and libasound. The entire sound pack is embedded.
+## Try it without making a sound
 
-### From source
-
-Use stable Rust 1.89+ and ALSA development headers. On Debian or Ubuntu install `build-essential pkg-config libasound2-dev` first.
-
-```sh
-git clone https://github.com/romantrnt/wtfu.git
-cd wtfu
-cargo install --locked --path .
-wtfu demo                 # silent, 12 seconds
-wtfu demo grid            # four tiles, also silent
-wtfu                      # keyboard setup
-```
-
-Type four digits or use the arrows. **+** queues another time, **Del** removes the last queued time, **a** toggles agent access for this batch. **Enter** arms everything. For an audible three-second check, turn the volume down first and run `wtfu test`.
+Download [wtfu-0.1.0-linux-x86_64.tar.gz](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/wtfu-0.1.0-linux-x86_64.tar.gz) and [SHA256SUMS](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/SHA256SUMS) into the same directory. The x86_64 binary needs glibc and libasound. The voices and effects are built in.
 
 ```sh
-wtfu 07:30 08:15 10:00    # one window, up to 20 local times
-wtfu 10:00 --headless     # foreground, no terminal UI
+sha256sum -c SHA256SUMS
+tar xzf wtfu-0.1.0-linux-x86_64.tar.gz
+cd wtfu-0.1.0-linux-x86_64
+./wtfu demo grid
+./wtfu
 ```
 
-![Four concurrent countdowns](docs/grid.png)
+The first command after extraction runs a silent 12-second preview. The second opens setup. Enter four digits, press **+** to queue another time, then **Enter** to arm the batch. **Del** undoes the last addition. **Esc** leaves setup.
 
-Each tile counts down in hours and minutes, rounded up. Resize the terminal to reflow the grid. Small tiles use plain digits. Simultaneous alarms share one audio stream. **Tab** selects a tile, **Enter** dismisses the selection or the first ringing alarm (otherwise the earliest). **Esc**, **q** or **Ctrl-C** in the UI cancel all. No snooze.
+For a three-second **audible** test, lower the volume first and run `./wtfu test`. The remaining examples assume `wtfu` is on your PATH.
 
-From another terminal, run `wtfu status` for current numbers, `wtfu stop 2` to remove one or `wtfu stop` to cancel everything. Numbers change after removal.
+## Set four local times
 
-![Ringing with the local date and time](docs/ring.png)
+```sh
+wtfu 07:00 07:30 08:15 09:00
+```
 
-## Let an agent stop the noise
+| Action | Keyboard | Another terminal |
+| --- | --- | --- |
+| Inspect the batch | **Tab** selects a tile | `wtfu status` lists current numbers |
+| Cancel one | **Enter** | `wtfu stop 2` cancels the second |
+| Cancel all | **Esc**, **q** or **Ctrl-C** | `wtfu stop` |
 
-Arm with `wtfu 10:00 --agent`. Add this to a trusted local MCP client, using an absolute path if needed.
+Without a selection, **Enter** dismisses the first ringing alarm or cancels the earliest pending one. Numbers change after removal. There is no snooze.
+
+![A ringing alarm with the local date and time](docs/ring.png)
+
+At zero, the digits pulse above the local date and time. Bells, synthetic barks and a buzzer overlap voices in English, Mandarin and Russian. A 10 AM alarm opens with the time in all three languages. Simultaneous alarms share one audio stream. System volume and mute stay untouched.
+
+## What happens if the computer sleeps?
+
+Keep the process running and the computer awake. WTFU cannot wake a sleeping machine. An alarm due at 07:00 rings for three minutes if the computer resumes at 07:07. By 07:10 the window has closed.
+
+- Each alarm fires once. Local times resolve to the next occurrence and stay fixed in UTC. A repeated time uses the next future occurrence. A missing DST time raises an error.
+- `wtfu 07:00 --headless` runs in the foreground without a UI. Closing the terminal may interrupt it.
+- `wtfu resume` recovers an interrupted batch. One batch lives in `$XDG_STATE_HOME/wtfu` (default `~/.local/state/wtfu`). No automatic restart.
+
+<a id="mcp"></a>
+
+## Optional local MCP control
+
+Press **a** in setup or arm with `wtfu 07:00 --agent`. Add the following to a trusted local MCP client.
 
 ```json
 {"mcpServers":{"wtfu":{"command":"wtfu","args":["mcp"]}}}
 ```
 
-The stdio tool `stop_alarm` dismisses all currently ringing, opted-in alarms. Future alarms stay armed. No port or remote token. The OS account is the trust boundary. Any process running as you can also use the local CLI. Keep tool approval on.
+The stdio tool `stop_alarm` dismisses only currently ringing, opted-in alarms. Future alarms stay armed. The OS account is the trust boundary. Any process running as you can also use the local CLI. Keep tool approval on. No network listener is required.
 
-## Before you sleep
+## Build from source
 
-- Leave the process running and the computer awake. Closing the terminal can interrupt it. Run `wtfu resume` to recover an interrupted batch from `$XDG_STATE_HOME/wtfu` (default `~/.local/state/wtfu`). One batch per state directory.
-- Times resolve to the next local occurrence at arm time, then stay fixed in UTC. Repeated times use the next future occurrence. A missing DST time raises an error.
-- Sleep through a deadline and the process rings only for the remainder of its ten-minute window on wake. It cannot power on a computer. No autostart or recurring schedule.
-- Uses the default audio output and respects mute and system volume. Linux only. macOS and Windows are unsupported.
+Use stable Rust 1.89+ and ALSA development headers. On Debian or Ubuntu install `build-essential pkg-config libasound2-dev` first. Windows and macOS are unsupported.
+
+```sh
+git clone https://github.com/romantrnt/wtfu.git
+cd wtfu
+cargo install --locked --path .
+```
 
 ## Desktop launcher
 
@@ -88,4 +109,4 @@ The Linux smoke test uses a temporary state directory, a pseudoterminal and an A
 
 Digital glyphs and grid adapted from [peaclock](https://github.com/octobanana/peaclock) by Brett Robinson ([MIT](docs/peaclock-LICENSE)). [Rebuild the audio](scripts/mix.py) with Python 3 and eSpeak NG. The embedded PCM contains original effects and synthesized speech. No voice models or ringtone recordings ship with the program.
 
-The [MIT license](LICENSE) covers the code and generated sound pack. The supplied [logo](assets/wtfu.png) is separate artwork.
+The eSpeak NG waveform can vary slightly between runs. The [MIT license](LICENSE) covers the code and generated sound pack. The supplied [logo](assets/wtfu.png) is separate artwork.
