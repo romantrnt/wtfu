@@ -121,7 +121,14 @@ send(b"0\t\x1b[D")
 send(b"\r")
 os.write(master, b"a\r")
 until(lambda: len(json.loads(state.read_text())) == 2)
-assert "█".encode() in os.read(master, 16384)
+# Saving state precedes drawing. A PTY read can return just the last setup
+# frame, or stop partway through a UTF-8 character.
+countdown = bytearray()
+deadline = time.monotonic() + 3
+while "█".encode() not in countdown:
+    remaining = deadline - time.monotonic()
+    assert remaining > 0 and select.select([master], [], [], remaining)[0], "no countdown frame"
+    countdown.extend(os.read(master, 16384))
 first, second = [a["mix"] for a in json.loads(state.read_text())]
 assert first["pulse"] and not second["pulse"]
 assert first["gain"][0] == 0 and second["gain"][:2] == [100, 95]
