@@ -18,6 +18,12 @@
 
 倒计时到 **01:00** 时数字变红。改变窗口大小，网格会自动重排。空间不足时改用普通数字。
 
+<p align="center">
+  <a href="https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4"><img src="docs/demo.gif" width="480" alt="设置四个闹钟、查看倒计时并关闭响铃"></a>
+</p>
+
+[**下载有声演示**](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4) · MP4 · 00:40 · 倒计时已加速。声音从 00:22 开始。
+
 <a id="try-it"></a>
 
 ## 先静音试用

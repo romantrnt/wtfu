@@ -18,6 +18,12 @@
 
 The first alarm has an hour left. At **01:00** its digits turn red. Resize the terminal and the grid rearranges itself. Small tiles fall back to plain text.
 
+<p align="center">
+  <a href="https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4"><img src="docs/demo.gif" width="480" alt="Setting four alarms, watching the countdown and dismissing a ringing alarm"></a>
+</p>
+
+[**Download the demo with sound**](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4) · MP4 · 00:40 · The countdown is sped up. Audio starts at 00:22.
+
 <a id="try-it"></a>
 
 ## Try it without making a sound

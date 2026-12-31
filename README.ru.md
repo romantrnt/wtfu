@@ -18,6 +18,12 @@
 
 Когда остаётся **01:00**, цифры краснеют. При изменении размера окна сетка перестраивается. Если места мало, вместо крупных блоков появляются обычные цифры.
 
+<p align="center">
+  <a href="https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4"><img src="docs/demo.gif" width="480" alt="Настройка четырёх будильников, отсчёт и отключение звонка"></a>
+</p>
+
+[**Скачать демо со звуком**](https://github.com/romantrnt/wtfu/releases/download/v0.1.0/WTFU-demo.mp4) · MP4 · 00:40 · Отсчёт ускорен. Звук начинается на 00:22.
+
 <a id="try-it"></a>
 
 ## Сначала без звука
