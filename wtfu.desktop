@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=WTFU
+GenericName=Alarm Clock
+Comment=Set offline alarms in a terminal
+Exec=wtfu
+TryExec=wtfu
+Icon=wtfu
+Terminal=true
+Categories=Utility;Clock;
+Keywords=alarm;timer;clock;

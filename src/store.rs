@@ -9,7 +9,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Alarm {
     pub due: DateTime<Utc>,
     pub ten: bool,
@@ -55,6 +55,15 @@ impl Store {
         Ok(Self { dir, lock })
     }
     pub fn claim(&self) -> Result<()> {
+        for _ in 0..5 {
+            match self.lock.try_lock() {
+                Ok(()) => return Ok(()),
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(10))
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
         self.lock.try_lock().context("another alarm is running")
     }
     pub fn read(&self) -> Result<Vec<Alarm>> {
@@ -66,6 +75,10 @@ impl Store {
         ensure!(alarms.len() <= 20, "too many alarms");
         for a in &alarms {
             Uuid::parse_str(&a.id)?;
+            ensure!(
+                a.due.signed_duration_since(Utc::now()) < chrono::TimeDelta::hours(999),
+                "invalid alarm deadline"
+            );
         }
         Ok(alarms)
     }
@@ -75,6 +88,7 @@ impl Store {
         f.flush()?;
         f.as_file().sync_all()?;
         f.persist(self.dir.join("alarm.json"))?;
+        File::open(&self.dir)?.sync_all()?;
         Ok(())
     }
     fn marker(&self, a: &Alarm) -> PathBuf {
@@ -101,7 +115,7 @@ impl Store {
             }
             let left = (a.due - Utc::now()).num_milliseconds();
             let ringing = running && (-599999..=0).contains(&left);
-            if agent && !(a.agent && ringing) {
+            if agent && (!a.agent || !ringing || self.stopped(a)) {
                 continue;
             }
             if stop {

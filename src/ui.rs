@@ -81,11 +81,11 @@ pub fn key(wait: Duration) -> Result<Option<event::KeyCode>> {
 pub fn setup(mut agent: bool) -> Result<Option<(Vec<String>, bool)>> {
     let mut t = [1u8, 0, 0, 0];
     let mut i = 0;
-    let mut times = vec![];
+    let mut times: Vec<String> = vec![];
     loop {
         let (w, h) = size()?;
         let x = w.saturating_sub(32) / 2;
-        let y = h.saturating_sub(5) / 2;
+        let y = h.saturating_sub(7) / 2;
         let mut out = stdout();
         let value = format!("{}{}:{}{}", t[0], t[1], t[2], t[3]);
         queue!(
@@ -114,8 +114,19 @@ pub fn setup(mut agent: bool) -> Result<Option<(Vec<String>, bool)>> {
             MoveTo(x, y + 4),
             Print("Enter arm   + add   Esc quit"),
             MoveTo(x, y + 5),
-            Print("Del undo    arrows / 0-9 set")
+            Print("Del undo    arrows / 0-9 set"),
+            MoveTo(x, y + 3),
+            Print(format!(
+                "{:>width$}",
+                "^",
+                width = i + 1 + usize::from(i >= 2)
+            ))
         )?;
+        if h >= 16 && w >= 32 && !times.is_empty() {
+            for (r, chunk) in times.chunks(5).enumerate() {
+                queue!(out, MoveTo(x, y + 7 + r as u16), Print(chunk.join(" ")))?;
+            }
+        }
         out.flush()?;
         match key(Duration::from_secs(30))? {
             Some(Esc | Char('q')) => return Ok(None),
@@ -175,7 +186,9 @@ pub fn draw(
     phase: f32,
     focus: Option<usize>,
 ) -> Result<()> {
+    let mono = std::env::var_os("NO_COLOR").is_some_and(|s| !s.is_empty());
     let mut out = Vec::new();
+    queue!(out, crossterm::terminal::BeginSynchronizedUpdate)?;
     queue!(out, Bg(Color::Black), Clear(ClearType::All))?;
     let (cols, w, h) = layout(width, height, minutes.len() as u16);
     let date = chrono::Local::now();
@@ -189,10 +202,17 @@ pub fn draw(
             246
         };
         let ink = if m <= 60 {
-            Color::Rgb {
-                r: level,
-                g: 49,
-                b: 49,
+            if !matches!(
+                std::env::var("COLORTERM").as_deref(),
+                Ok("truecolor" | "24bit")
+            ) {
+                Color::AnsiValue(if level < 200 { 160 } else { 196 })
+            } else {
+                Color::Rgb {
+                    r: level,
+                    g: 49,
+                    b: 49,
+                }
             }
         } else {
             Color::White
@@ -205,15 +225,20 @@ pub fn draw(
         };
         let gap = u16::from(minutes.len() > 1);
         let unit = ((w.saturating_sub(gap) as f32 / 34.).min(area.saturating_sub(gap) as f32 / 5.))
-            .floor();
+            .floor()
+            .min(128.);
         let zoom = if ring && unit >= 2. {
-            0.91 + 0.07 * phase.cos() + 0.02 * (2. * phase).cos()
+            0.91 + 0.058 * phase.cos() + 0.032 * (2. * phase).cos()
         } else {
             1.
         };
-        let sx = 2. * unit * zoom;
-        let sy = unit * zoom;
-        if unit < 1. || w < 34 || area < 5 {
+        let sx = if unit < 1. && w >= 17 + gap && area >= 5 + gap {
+            1.
+        } else {
+            2. * unit * zoom
+        };
+        let sy = unit.max(1.) * zoom;
+        if sx < 1. || area < 5 {
             if w >= 5 && area > 0 {
                 queue!(
                     out,
@@ -236,7 +261,11 @@ pub fn draw(
                     let x1 = left + (c as f32 * sx).round() as u16;
                     let x2 = left + ((c + 1) as f32 * sx).round() as u16;
                     for yy in y1..y2 {
-                        queue!(out, MoveTo(x1, yy), Print(" ".repeat((x2 - x1) as usize)))?;
+                        queue!(
+                            out,
+                            MoveTo(x1, yy),
+                            Print((if mono { "█" } else { " " }).repeat((x2 - x1) as usize))
+                        )?;
                     }
                 }
             }
@@ -256,6 +285,7 @@ pub fn draw(
             queue!(out, MoveTo(x, y), Print(">"))?;
         }
     }
+    queue!(out, crossterm::terminal::EndSynchronizedUpdate)?;
     stdout().write_all(&out)?;
     stdout().flush()?;
     Ok(())

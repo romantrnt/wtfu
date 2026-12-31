@@ -13,7 +13,7 @@ const HELP: &str = "WTFU — Wake The Fuck Up
   wtfu 07:30 10:00 [--agent]    next local occurrences, up to 20
   wtfu status | stop [NUMBER] | resume
   wtfu mcp                      local stdio server
-  wtfu demo                     silent preview
+  wtfu demo [grid]              silent preview
   wtfu test                     play three seconds of audio
 Use --headless to run without a terminal. Keep the process and computer awake.
 Tab select, Enter dismiss one, Esc/q/Ctrl-C cancel all. No snooze.";
@@ -56,6 +56,7 @@ fn main() -> Result<()> {
         }
         "mcp" => return mcp::serve(),
         "test" => {
+            ensure!(args.len() == 1, "{HELP}");
             let _player = audio::start(false)?;
             std::thread::sleep(Duration::from_secs(3));
             return Ok(());
@@ -67,25 +68,33 @@ fn main() -> Result<()> {
             return Ok(());
         }
         "demo" => {
+            ensure!(args.len() == 1 || args == ["demo", "grid"], "{HELP}");
             let _screen = ui::open()?;
             let start = Instant::now();
+            let mut last = None;
             loop {
                 let sec = start.elapsed().as_secs_f32();
                 if sec >= 12. {
                     return Ok(());
                 }
-                ui::draw(
-                    &[if sec < 3. {
-                        61
-                    } else if sec < 6. {
-                        60
-                    } else {
-                        0
-                    }],
-                    size()?,
-                    sec * 1.57,
-                    None,
-                )?;
+                let first = if sec < 3. {
+                    61
+                } else if sec < 6. {
+                    60
+                } else {
+                    0
+                };
+                let tiles = [first, 87, 135, 222];
+                let key = (first, size()?);
+                if first == 0 || last != Some(key) {
+                    last = Some(key);
+                    ui::draw(
+                        if args.len() == 2 { &tiles } else { &tiles[..1] },
+                        size()?,
+                        sec * 1.57,
+                        None,
+                    )?;
+                }
                 if ui::key(Duration::from_millis(100))?.is_some() {
                     return Ok(());
                 }
@@ -97,7 +106,13 @@ fn main() -> Result<()> {
     store.claim()?;
     let mut alarms = store.read()?;
     let now = Utc::now();
-    alarms.retain(|a| !store.stopped(a) && a.due + TimeDelta::minutes(10) > now);
+    let old_len = alarms.len();
+    alarms.retain(|a| {
+        !store.stopped(a) && a.due.signed_duration_since(now) > -TimeDelta::minutes(10)
+    });
+    if old_len != alarms.len() {
+        store.save(&alarms)?;
+    }
     let resume = cmd == "resume";
     ensure!(
         resume || alarms.is_empty(),
@@ -141,23 +156,27 @@ fn run(store: Store, mut alarms: Vec<Alarm>, headless: bool) -> Result<()> {
     loop {
         let now = Utc::now();
         let len = alarms.len();
+        let mut removed = vec![];
         let mut index = 0;
         alarms.retain(|a| {
             let keep = Some(index) != dismiss
                 && !store.stopped(a)
-                && now < a.due + TimeDelta::minutes(10)
+                && now.signed_duration_since(a.due) < TimeDelta::minutes(10)
                 && !started
                     .get(&a.id)
                     .is_some_and(|t: &Instant| t.elapsed().as_secs() >= 600);
             index += 1;
             if !keep {
-                store.clean(a);
+                removed.push(a.clone());
             }
             keep
         });
         dismiss = None;
         if alarms.len() != len {
             store.save(&alarms)?;
+            for a in &removed {
+                store.clean(a);
+            }
             focus = None;
             if alarms.is_empty() {
                 break;

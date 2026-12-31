@@ -7,11 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev desktop-file-utils
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
+      - run: desktop-file-validate wtfu.desktop
+      - run: python3 tests/smoke.py target/release/wtfu
+        timeout-minutes: 1
       - uses: actions/upload-artifact@v4
         with:
           name: wtfu-linux-x86_64
